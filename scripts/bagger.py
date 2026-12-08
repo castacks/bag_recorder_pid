@@ -214,29 +214,55 @@ def parse_config(config: dict, args: argparse.Namespace, rargs: argparse.Namespa
     if not args.no_prepend:
         cli_args['output'] = next_foldername(cli_args['output'], prefix=True, digits=2)
 
-    # new dir format:
+    # The run dir is itself the rosbag, with everything else we log beside
+    # the bag's own files:
     # run_dir
-    # - rosbags (d)
+    # - metadata.yaml (f)           the rosbag
+    # - <run_dir name>_N.mcap (f)   the rosbag
     # - diagnostics (d)
     # - configs (d)
     # - ws_snapshot_laptop (d)
     # - info.yaml (f)
+    #
+    # ros2 bag record won't write into a folder that already exists, and the
+    # pre_logger routines create run_dir first. So the bag is recorded into
+    # run_dir/<run_dir name>/ (ros2 names the files after that folder) and
+    # main() moves its files up into run_dir once recording ends.
     bag_cli_args = cli_args
     if 'output' in cli_args:
-        bag_cli_args = cli_args | {'output': os.path.join(cli_args['output'], 'rosbags')}
+        run_name = os.path.basename(cli_args['output'].rstrip('/'))
+        bag_cli_args = cli_args | {'output': os.path.join(cli_args['output'], run_name)}
 
     # Precedence order: cli > local cfg args > common cfg args (> means more precedence)
     for _, routines in common_config['routines'].items():
         for hook in routines:
-            # bag_freq reads metadata.yaml out of the actual rosbag2 dir, so
-            # it needs the same output path as the bag command itself.
-            hook_cli_args = bag_cli_args if hook.get('type') == 'routines.freq.bag_freq' else cli_args
-            hook['args'] = common_config['args'] | hook.get('args', {}) | hook_cli_args
+            hook['args'] = common_config['args'] | hook.get('args', {}) | cli_args
 
     for _, bag_cfg in config['bags'].items():
         bag_cfg['args'] = common_config['args'] | bag_cfg.get('args', {}) | bag_cli_args
 
     return config
+
+def move_bag_into_run_dir(config: dict):
+    """
+    Move each bag's files from run_dir/<run_dir name>/ (where it was recorded,
+    see parse_config) up into run_dir, so the run dir is itself the rosbag.
+    metadata.yaml refers to the bag files by name only, so the bag stays valid.
+    """
+    for bag_cfg in config['bags'].values():
+        bag_dir = bag_cfg['args'].get('output', '').rstrip('/')
+        run_dir = os.path.dirname(bag_dir)
+        # only a bag recorded as run_dir/<run_dir name>
+        if not os.path.isdir(bag_dir) or os.path.basename(bag_dir) != os.path.basename(run_dir):
+            continue
+        for fname in os.listdir(bag_dir):
+            if os.path.exists(os.path.join(run_dir, fname)):
+                print(f"[!] {fname} already exists in {run_dir}; leaving the bag in {bag_dir}")
+                break
+        else:
+            for fname in os.listdir(bag_dir):
+                os.rename(os.path.join(bag_dir, fname), os.path.join(run_dir, fname))
+            os.rmdir(bag_dir)
 
 def main(args: argparse.Namespace, rargs: argparse.Namespace):
     """
@@ -257,7 +283,15 @@ def main(args: argparse.Namespace, rargs: argparse.Namespace):
     load_routines(pre_routines, post_routines, config)
 
     run_routines(pre_routines)
+    # run_dir has to exist for ros2 bag record to make the bag's folder in it
+    for bag_cfg in config['bags'].values():
+        if bag_cfg['args'].get('output'):
+            os.makedirs(os.path.dirname(bag_cfg['args']['output'].rstrip('/')), exist_ok=True)
     success = run_node(config)
+    try:
+        move_bag_into_run_dir(config)
+    except Exception:
+        traceback.print_exc()
     if not success:
         return
     run_routines(post_routines)
