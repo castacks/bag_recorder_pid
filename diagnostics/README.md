@@ -26,7 +26,7 @@ the deploy config — launched and killed alongside a bag recording session via
 
 One small script per capture source (`log_velodyne.sh`, `log_multisense.sh`,
 `log_actuation.sh`, `log_thermal.sh`, `log_tmux.sh`, `log_usb_power.sh`,
-`log_connections.sh`, `log_deploy_config.sh`).
+`log_connections.sh`, `log_deploy_config.sh`, `log_ws_snapshot.sh`).
 
 - **In**: `$1` = directory to write into (defaults to `tmp` if run standalone).
   `$2` = the routine `name` from the config, used as the filename prefix (see
@@ -35,7 +35,8 @@ One small script per capture source (`log_velodyne.sh`, `log_multisense.sh`,
   overridable via env (e.g. `VELODYNE1_IP`, `CAN_INTERFACE`, `THERMAL_DEV_LEFT`).
 - **Out**: capture file(s) in that directory. Runs in the foreground until
   killed (SIGINT, then SIGKILL if it doesn't exit), except the one-shot
-  snapshots (`log_connections.sh`, `log_deploy_config.sh`) which write once
+  snapshots (`log_connections.sh`, `log_deploy_config.sh`,
+  `log_ws_snapshot.sh`) which write once
   and exit.
 
 ### Filename convention
@@ -50,10 +51,45 @@ only when one script writes more than one file:
 | `usb_power_desktop` | `usb_power_desktop_dmesg.log`, `usb_power_desktop_udevadm.log` |
 | `tmux_laptop` | `tmux_laptop_<pane>.log`, one per tmux pane |
 | `thermal` | `thermal_{left,right}_{ffc,video}.raw` |
+| `ws_snapshot_laptop` | `../ws_snapshot_laptop/...` (next to `diagnostics/`, not inside it): the output of `scripts/ws_snapshot.sh` (see below) |
+| `deploy_config` | `../configs/<deploy session>/...` (next to `diagnostics/`, not inside it), one directory per running deploy (see below). The one exception to the routine name leading: the folder is always `configs` |
 
 This is what keeps a local and a remote copy of the same source (e.g.
 `connections_laptop` vs `connections_desktop`) from overwriting each other in
 the shared `<output>/diagnostics/` directory.
+
+### `log_deploy_config.sh` output
+
+Every deploy with a live tmux session gets its own directory (several usually
+run at once, e.g. perception drivers + an autonomy stack), holding what
+`tartandriver_deploy/deploy.py` saved for that run:
+
+| file | contents |
+| --- | --- |
+| `tmuxp_config.yaml` | the commands/args/delays actually run, after merging in the registry and global params |
+| ```deploy_configs/<name>.yaml```: | The raw deploy config, under its own name. |
+| ```deploy_configs/<name>_expanded.yaml```: | The deploy config with every yaml expanded. |
+| ```deploy_configs/<other>.yaml```: | Any other raw yamls used outside the ```launch``` section (e.g. the global parameters). |
+| ```ws_configs/top_level/<path in tartandriver_ws>.yaml```: | The raw yamls the ```launch``` section points to. |
+| ```ws_configs/<path in tartandriver_ws>.yaml```: | The raw yamls included or referenced within the top_level yamls/ |
+
+A yaml that could not be read at deploy time is left as its path.
+
+Not captured: configs a launch file loads by default when the deploy config
+passes it no yaml (`launch_args: {}`, as for most drivers), and deploys
+running on another machine (e.g. `desktop_drivers` on the desktop).
+
+### `log_ws_snapshot.sh` output
+
+Runs the workspace's `scripts/ws_snapshot.sh` and puts its result in a folder
+named after the routine. It records which commit the superproject and every
+submodule is on, plus every uncommitted change (as patches and as copies of
+the changed files), so the code a bag was recorded with can be rebuilt.
+
+Because changed and untracked files are copied, large non-code file types
+(images, maps, model weights, bags, ...) are skipped; the list is
+`WS_SNAPSHOT_EXCLUDES` at the top of the script, overridable via env. The
+workspace defaults to `$TARTANDRIVER_HOME`.
 
 ## Name -> script mapping
 
@@ -106,7 +142,8 @@ auto-filtered/merged from `tartandriver.yaml`'s `common.args` (which is where
   it can prefix its output files. If `host` is omitted, runs the script
   locally; if given, runs it via `remote_log.sh` on that host instead, with
   `container` optionally naming a docker container to `docker exec` into
-  there. Writes into `<output>/diagnostics/`. Tracks the launched process by
+  there. Writes into `<output>/diagnostics/`, or straight into `<output>/`
+  for the names in `RUN_DIR_NAMES` (configs and workspace snapshots). Tracks the launched process by
   `name` for `stop_log` to find later.
 - **`stop_log(name)`** — `post_logger` routine. Looks up the process started
   under `name`, sends SIGINT (escalates to SIGKILL after 5s), and waits for it

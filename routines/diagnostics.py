@@ -24,7 +24,13 @@ SCRIPTS = {
     "connections_laptop": "log_connections.sh",
     "connections_desktop": "log_connections.sh",
     "deploy_config": "log_deploy_config.sh",
+    "ws_snapshot_laptop": "log_ws_snapshot.sh",
+    "ws_snapshot_desktop": "log_ws_snapshot.sh",
 }
+
+# These write into the bag's run directory itself rather than its
+# diagnostics/ subdirectory (they record what was run, not how it behaved).
+RUN_DIR_NAMES = {"deploy_config", "ws_snapshot_laptop", "ws_snapshot_desktop"}
 
 # Populated by start_log, consumed by stop_log. Safe as module-level state
 # since pre_logger, run_node, and post_logger all run in one process.
@@ -37,7 +43,7 @@ def start_log(output, name, host=None, container=None):
     hop is needed since this process already runs in the same environment as
     whatever it's logging.
     """
-    log_dir = os.path.join(output, "diagnostics")
+    log_dir = output if name in RUN_DIR_NAMES else os.path.join(output, "diagnostics")
     os.makedirs(log_dir, exist_ok=True)
     script_name = SCRIPTS[name]
     if host:
