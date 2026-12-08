@@ -9,14 +9,15 @@ set -uo pipefail
 # and launches it in a tmux session also called <name>. So for each tmux
 # session, if a folder with the same name exists, that deploy is running and
 # we copy its configs to
-#   <LOG_PATH>/deploy_config/<name>/
+#   <LOG_PATH>/configs/<name>/
 #
 # See the README for what each copied file is.
 
 LOG_PATH="${1:-tmp}"
 
-# Routine name from the config; names the folder everything goes under.
-PREFIX="${2:-deploy_config}"
+# Folder everything goes under. Fixed, rather than the routine name ($2) that
+# the other log scripts prefix their files with.
+OUT_FOLDER="configs"
 
 # Where deploy.py writes each run's data (the "data_folder" field in
 # whichever deploy config was used). Override if yours differs.
@@ -26,17 +27,19 @@ DEPLOY_DATA_ROOT="${DEPLOY_DATA_ROOT:-/home/tartandriver/workspace/debug}"
 # can also hold bags if the deploy used rosbag_record.
 copy_configs() {
     local deploy_dir="$1"
-    local out_dir="${LOG_PATH}/${PREFIX}/$(basename "${deploy_dir}")"
+    local out_dir="${LOG_PATH}/${OUT_FOLDER}/$(basename "${deploy_dir}")"
 
     mkdir -p "${out_dir}"
     cp "${deploy_dir}"/*.yaml "${out_dir}/"
-    if [ -d "${deploy_dir}/sub_configs" ]; then
-        cp -r "${deploy_dir}/sub_configs" "${out_dir}/"
-    fi
+    for config_dir in deploy_configs ws_configs; do
+        if [ -d "${deploy_dir}/${config_dir}" ]; then
+            cp -r "${deploy_dir}/${config_dir}" "${out_dir}/"
+        fi
+    done
     echo "[deploy_config] copied ${deploy_dir} -> ${out_dir}"
 
-    if [ ! -f "${out_dir}/deploy_config_expanded.yaml" ]; then
-        echo "[deploy_config] WARNING: ${deploy_dir} has no deploy_config_expanded.yaml (launched with an older deploy.py?)" >&2
+    if [ ! -d "${out_dir}/deploy_configs" ]; then
+        echo "[deploy_config] WARNING: ${deploy_dir} has no deploy_configs folder (launched with an older deploy.py?)" >&2
     fi
 }
 

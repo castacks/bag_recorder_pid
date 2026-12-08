@@ -50,7 +50,7 @@ only when one script writes more than one file:
 | `usb_power_desktop` | `usb_power_desktop_dmesg.log`, `usb_power_desktop_udevadm.log` |
 | `tmux_laptop` | `tmux_laptop_<pane>.log`, one per tmux pane |
 | `thermal` | `thermal_{left,right}_{ffc,video}.raw` |
-| `deploy_config` | `deploy_config/<deploy session>/...`, one directory per running deploy (see below) |
+| `deploy_config` | `configs/<deploy session>/...`, one directory per running deploy (see below). The one exception to the routine name leading: the folder is always `configs` |
 
 This is what keeps a local and a remote copy of the same source (e.g.
 `connections_laptop` vs `connections_desktop`) from overwriting each other in
@@ -65,12 +65,13 @@ run at once, e.g. perception drivers + an autonomy stack), holding what
 | file | contents |
 | --- | --- |
 | `tmuxp_config.yaml` | the commands/args/delays actually run, after merging in the registry and global params |
-| `deploy_config_raw.yaml` | the deploy config exactly as written |
-| `deploy_config_expanded.yaml` | the deploy config with every yaml it points to (and every `!include`) expanded in place |
-| `sub_configs/<key path>.yaml` | each yaml the deploy config points to, expanded, in its own file (e.g. `launch.torch_mpc.launch_args.config_fp.yaml`) |
+| ```deploy_configs/<name>.yaml```: | The raw deploy config, under its own name. |
+| ```deploy_configs/<name>_expanded.yaml```: | The deploy config with every yaml expanded. |
+| ```deploy_configs/<other>.yaml```: | Any other raw yamls used outside the ```launch``` section (e.g. the global parameters). |
+| ```ws_configs/top_level/<path in tartandriver_ws>.yaml```: | The raw yamls the ```launch``` section points to. |
+| ```ws_configs/<path in tartandriver_ws>.yaml```: | The raw yamls included or referenced within the top_level yamls/ |
 
-A yaml that could not be read at deploy time is left as its path and listed in
-a `# COULD NOT EXPAND ...` comment at the top of the file that references it.
+A yaml that could not be read at deploy time is left as its path.
 
 Not captured: configs a launch file loads by default when the deploy config
 passes it no yaml (`launch_args: {}`, as for most drivers), and deploys
