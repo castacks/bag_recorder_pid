@@ -218,6 +218,8 @@ def parse_config(config: dict, args: argparse.Namespace, rargs: argparse.Namespa
     # run_dir
     # - rosbags (d)
     # - diagnostics (d)
+    # - configs (d)
+    # - ws_snapshot_laptop (d)
     # - info.yaml (f)
     bag_cli_args = cli_args
     if 'output' in cli_args:

@@ -59,6 +59,13 @@ common:
       - type: routines.diagnostics.start_log
         args:
           name: deploy_config
+      # One-shot snapshot of the workspace's code state (commits + uncommitted
+      # changes). A desktop variant (name: ws_snapshot_desktop, plus host and
+      # container) would need a matching post_logger stop_log, like
+      # connections_desktop.
+      - type: routines.diagnostics.start_log
+        args:
+          name: ws_snapshot_laptop
 
     post_logger:
       # - type: routines.diagnostics.stop_log

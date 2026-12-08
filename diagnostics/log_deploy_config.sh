@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-# Copies the configs of every running deploy into the bag's
-# diagnostics dir.
+# Copies the configs of every running deploy into the bag's run
+# directory (next to diagnostics/).
 #
 # How it finds them: deploy.py saves a deploy's configs in
 #   <DEPLOY_DATA_ROOT>/<name>/
