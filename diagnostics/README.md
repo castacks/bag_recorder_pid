@@ -50,10 +50,31 @@ only when one script writes more than one file:
 | `usb_power_desktop` | `usb_power_desktop_dmesg.log`, `usb_power_desktop_udevadm.log` |
 | `tmux_laptop` | `tmux_laptop_<pane>.log`, one per tmux pane |
 | `thermal` | `thermal_{left,right}_{ffc,video}.raw` |
+| `deploy_config` | `deploy_config/<deploy session>/...`, one directory per running deploy (see below) |
 
 This is what keeps a local and a remote copy of the same source (e.g.
 `connections_laptop` vs `connections_desktop`) from overwriting each other in
 the shared `<output>/diagnostics/` directory.
+
+### `log_deploy_config.sh` output
+
+Every deploy with a live tmux session gets its own directory (several usually
+run at once, e.g. perception drivers + an autonomy stack), holding what
+`tartandriver_deploy/deploy.py` saved for that run:
+
+| file | contents |
+| --- | --- |
+| `tmuxp_config.yaml` | the commands/args/delays actually run, after merging in the registry and global params |
+| `deploy_config_raw.yaml` | the deploy config exactly as written |
+| `deploy_config_expanded.yaml` | the deploy config with every yaml it points to (and every `!include`) expanded in place |
+| `sub_configs/<key path>.yaml` | each yaml the deploy config points to, expanded, in its own file (e.g. `launch.torch_mpc.launch_args.config_fp.yaml`) |
+
+A yaml that could not be read at deploy time is left as its path and listed in
+a `# COULD NOT EXPAND ...` comment at the top of the file that references it.
+
+Not captured: configs a launch file loads by default when the deploy config
+passes it no yaml (`launch_args: {}`, as for most drivers), and deploys
+running on another machine (e.g. `desktop_drivers` on the desktop).
 
 ## Name -> script mapping
 

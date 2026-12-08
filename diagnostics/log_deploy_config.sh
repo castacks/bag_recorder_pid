@@ -1,40 +1,65 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-# One-shot: copies the most recently written tmuxp_config.yaml (deploy.py's
-# fully-resolved config -- actual commands/args/delays after merging in the
-# registry and global params) into the bag's diagnostics dir. Relies on the
-# same assumption as tmux capture: deploy.py runs before atvbag, so "most
-# recent" is the one currently running. No matching stop_log needed.
+# Copies the configs of every running deploy into the bag's
+# diagnostics dir.
+#
+# How it finds them: deploy.py saves a deploy's configs in
+#   <DEPLOY_DATA_ROOT>/<name>/
+# and launches it in a tmux session also called <name>. So for each tmux
+# session, if a folder with the same name exists, that deploy is running and
+# we copy its configs to
+#   <LOG_PATH>/deploy_config/<name>/
+#
+# See the README for what each copied file is.
 
 LOG_PATH="${1:-tmp}"
-mkdir -p "${LOG_PATH}"
 
-# Routine name from the config leads; the trailing word says which of the two
-# configs it is: deploy_config_tmuxp.yaml, deploy_config_deploy.yaml
+# Routine name from the config; names the folder everything goes under.
 PREFIX="${2:-deploy_config}"
 
 # Where deploy.py writes each run's data (the "data_folder" field in
 # whichever deploy config was used). Override if yours differs.
 DEPLOY_DATA_ROOT="${DEPLOY_DATA_ROOT:-/home/tartandriver/workspace/debug}"
 
-latest=$(find "${DEPLOY_DATA_ROOT}" -maxdepth 2 -name tmuxp_config.yaml -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-)
+# Copy the configs out of one deploy's folder. Only the configs: the folder
+# can also hold bags if the deploy used rosbag_record.
+copy_configs() {
+    local deploy_dir="$1"
+    local out_dir="${LOG_PATH}/${PREFIX}/$(basename "${deploy_dir}")"
 
-if [ -z "${latest}" ]; then
-    echo "[deploy_config] no tmuxp_config.yaml found under ${DEPLOY_DATA_ROOT}" >&2
-    exit 0
-fi
+    mkdir -p "${out_dir}"
+    cp "${deploy_dir}"/*.yaml "${out_dir}/"
+    if [ -d "${deploy_dir}/sub_configs" ]; then
+        cp -r "${deploy_dir}/sub_configs" "${out_dir}/"
+    fi
+    echo "[deploy_config] copied ${deploy_dir} -> ${out_dir}"
 
-cp "${latest}" "${LOG_PATH}/${PREFIX}_tmuxp.yaml"
-echo "[deploy_config] copied ${latest} -> ${LOG_PATH}/${PREFIX}_tmuxp.yaml"
+    if [ ! -f "${out_dir}/deploy_config_expanded.yaml" ]; then
+        echo "[deploy_config] WARNING: ${deploy_dir} has no deploy_config_expanded.yaml (launched with an older deploy.py?)" >&2
+    fi
+}
 
-# deploy.py writes deploy_config.yaml (the raw deploy config with its
-# !include-d sub-configs expanded) alongside tmuxp_config.yaml in the same
-# run directory.
-deploy_cfg="$(dirname "${latest}")/deploy_config.yaml"
-if [ -f "${deploy_cfg}" ]; then
-    cp "${deploy_cfg}" "${LOG_PATH}/${PREFIX}_deploy.yaml"
-    echo "[deploy_config] copied ${deploy_cfg} -> ${LOG_PATH}/${PREFIX}_deploy.yaml"
-else
-    echo "[deploy_config] no deploy_config.yaml found next to ${latest}" >&2
+# 1. Copy the configs of every deploy that has a tmux session.
+mapfile -t sessions < <(tmux list-sessions -F '#{session_name}' 2>/dev/null)
+
+found_running_deploy=0
+for session in "${sessions[@]}"; do
+    deploy_dir="${DEPLOY_DATA_ROOT}/${session}"
+    if [ -f "${deploy_dir}/tmuxp_config.yaml" ]; then
+        copy_configs "${deploy_dir}"
+        found_running_deploy=1
+    fi
+done
+
+# 2. If none was found (e.g. tmux isn't reachable from here), copy the newest
+#    deploy's configs instead, since that is most likely the one running.
+if [ "${found_running_deploy}" -eq 0 ]; then
+    newest_config=$(ls -t "${DEPLOY_DATA_ROOT}"/*/tmuxp_config.yaml 2>/dev/null | head -n1)
+    if [ -z "${newest_config}" ]; then
+        echo "[deploy_config] no deploy found under ${DEPLOY_DATA_ROOT}" >&2
+        exit 0
+    fi
+    echo "[deploy_config] WARNING: no tmux session matches a deploy under ${DEPLOY_DATA_ROOT}; copying the newest deploy instead" >&2
+    copy_configs "$(dirname "${newest_config}")"
 fi
